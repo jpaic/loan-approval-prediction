@@ -31,6 +31,10 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import train_test_split
+from sklearn.metrics import (
+    accuracy_score, confusion_matrix, f1_score, precision_score, recall_score,
+    roc_auc_score, roc_curve,
+)
 
 from train import CATEGORICAL_FEATURES, NUMERIC_FEATURES, RANDOM_STATE, TARGET, clean_data, load_raw_data
 
@@ -71,10 +75,12 @@ def boxplot_by_class(df: pd.DataFrame, feature: str, target: str = TARGET):
 
 
 def approval_rate_by_category(df: pd.DataFrame, col: str, target: str = TARGET):
-    rate = df.groupby(col)[target].mean().sort_values(ascending=False)
+    groups = df.groupby(col, observed=True)[target].agg(["sum", "size", "mean"])
+    if col not in NUMERIC_FEATURES:
+        groups = groups.sort_values("mean", ascending=False)
     return [
-        {"category": str(idx), "rate": clean_number(val, 4)}
-        for idx, val in rate.items()
+        {"category": str(idx), "approved": int(row["sum"]), "count": int(row["size"])}
+        for idx, row in groups.iterrows()
     ]
 
 
@@ -94,16 +100,6 @@ def sanitize_json(obj):
     if isinstance(obj, float) and (math.isnan(obj) or math.isinf(obj)):
         return None
     return obj
-
-
-def downsample_roc(fpr, tpr, max_points=60):
-    if len(fpr) <= max_points:
-        idx = range(len(fpr))
-    else:
-        idx = np.linspace(0, len(fpr) - 1, max_points).astype(int)
-    return [
-        {"fpr": clean_number(fpr[i], 4), "tpr": clean_number(tpr[i], 4)} for i in idx
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -133,7 +129,7 @@ def export() -> None:
 
     X = df.drop(columns=[TARGET])
     y = df[TARGET]
-    X_train, X_test, y_train, y_test = train_test_split(
+    _, X_test, _, y_test = train_test_split(
         X, y, test_size=0.2, random_state=RANDOM_STATE, stratify=y
     )
 
@@ -152,30 +148,61 @@ def export() -> None:
     corr_cols = NUMERIC_FEATURES + [TARGET]
     corr = df[corr_cols].corr().round(2)
 
-    model_comparison = [
-        {
-            "model": model,
-            "accuracy": clean_number(row["Accuracy"], 4),
-            "precision": clean_number(row["Precision"], 4),
-            "recall": clean_number(row["Recall"], 4),
-            "f1": clean_number(row["F1-score"], 4),
-            "rocAuc": clean_number(row["ROC-AUC"], 4),
+    model_comparison = []
+    predictions = {}
+    for model, row in results_df.iterrows():
+        pipeline = artifacts["pipelines"][model]
+        predicted = pipeline.predict(X_test)
+        predictions[model] = predicted
+        scores = pipeline.predict_proba(X_test)[:, 1]
+        matrix = confusion_matrix(y_test, predicted, labels=[0, 1])
+        metrics = {
+            "Accuracy": accuracy_score(y_test, predicted),
+            "Precision": precision_score(y_test, predicted),
+            "Recall": recall_score(y_test, predicted),
+            "F1-score": f1_score(y_test, predicted),
+            "ROC-AUC": roc_auc_score(y_test, scores),
         }
-        for model, row in results_df.iterrows()
-    ]
+        if any(round(value, 4) != row[key] for key, value in metrics.items()):
+            raise ValueError(f"Saved scores disagree with the test predictions for {model}")
+        if model == best_model_name and not np.array_equal(matrix, cm):
+            raise ValueError("Saved confusion matrix disagrees with the test predictions")
+        fpr, tpr, _ = roc_curve(y_test, scores)
+        if not np.allclose([fpr, tpr], artifacts["roc_curves"][model]):
+            raise ValueError(f"Saved ROC curve disagrees with the scores for {model}")
+        model_comparison.append({
+            "model": model,
+            "accuracy": clean_number(row["Accuracy"]),
+            "precision": clean_number(row["Precision"]),
+            "recall": clean_number(row["Recall"]),
+            "f1": clean_number(row["F1-score"]),
+            "rocAuc": clean_number(row["ROC-AUC"]),
+            "matrix": matrix.tolist(),
+        })
 
     roc_curves = {
-        name: downsample_roc(fpr, tpr)
+        name: [{"fpr": clean_number(x, 6), "tpr": clean_number(y, 6)} for x, y in zip(fpr, tpr)]
         for name, (fpr, tpr) in artifacts["roc_curves"].items()
     }
 
+    edges = list(range(300, 851, 50))
+    bands = pd.cut(df.CreditScore, edges, right=False,
+                   labels=[f"{low}–{low + 49}" for low in edges[:-1]])
+    if bands.count() != df.CreditScore.count():
+        raise ValueError("Credit scores outside chart range")
+    # Compare the same applications in test order. Equal error counts alone
+    # would not establish that two classifiers made the same predictions.
+    xgb = predictions["XGBoost"]
+    forest = predictions["Random Forest"]
     payload = {
-        "overviewMetrics": [
-            {"label": "Applications", "value": f"{df.shape[0]:,}", "sub": "cleaned rows"},
-            {"label": "Approval rate", "value": f"{value_counts.get(1, 0) * 100:.1f}%", "sub": "class balance"},
-            {"label": "Missing values", "value": str(int(df.isna().sum().sum())), "sub": "before imputation"},
-            {"label": "Best model", "value": best_model_name, "sub": "by F1-score"},
-        ],
+        "treeComparison": {
+            "agreement": int((xgb == forest).sum()),
+            "onlyXgbCorrectOnRejections": int(((xgb == 0) & (forest == 1) & (y_test == 0)).sum()),
+        },
+        "missingValues": int(df.isna().sum().sum()),
+        "negativeValues": int((raw[["Income", "LoanAmount"]] < 0).sum().sum()),
+        "experienceOverAge": int((df.YearsExperience > df.Age).sum()),
+        "scoreBands": approval_rate_by_category(df.assign(CreditScore=bands), "CreditScore"),
         "dataPreview": df[preview_cols].head(10).to_dict("records"),
         "classBalance": [
             {"label": "Rejected", "count": int((df[TARGET] == 0).sum()), "pct": clean_number(value_counts.get(0, 0), 4)},
@@ -194,11 +221,6 @@ def export() -> None:
         },
         "modelComparison": model_comparison,
         "rocCurves": roc_curves,
-        "confusionMatrix": {
-            "model": best_model_name,
-            "labels": ["Rejected", "Approved"],
-            "matrix": cm.tolist(),
-        },
         "featureImportances": [
             {"feature": index, "importance": clean_number(value, 5)}
             for index, value in importance.items()

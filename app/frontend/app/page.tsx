@@ -1,137 +1,60 @@
 import Hero from "./components/Hero";
-import OverviewMetrics, { Section } from "./components/OverviewMetrics";
+import OverviewMetrics from "./components/OverviewMetrics";
 import { DataPreviewTable } from "./components/DataTables";
-import {
-  ApprovalRateBarChart,
-  BoxplotByClassChart,
-  CorrelationHeatmap,
-} from "./components/Charts";
-import {
-  ConfusionMatrixChart,
-  FeatureImportanceChart,
-  ModelComparisonChart,
-  RocCurveChart,
-} from "./components/ModelEvaluation";
-import { dashboardData } from "@/lib/data";
+import { ApprovalRateBarChart, BoxplotByClassChart, CorrelationHeatmap } from "./components/Charts";
+import { FeatureImportanceChart, ModelComparisonChart, RocCurveChart } from "./components/ModelEvaluation";
+import { dashboardData, models, testSize, total } from "@/lib/data";
+import { number, percent } from "@/lib/format";
 
 export default function Home() {
-  const {
-    overviewMetrics,
-    dataPreview,
-    numericByClass,
-    correlationMatrix,
-    approvalRateByCategory,
-    modelComparison,
-    rocCurves,
-    confusionMatrix,
-    featureImportances,
-    classBalance,
-    meta,
-  } = dashboardData;
-
-  const bestModel = modelComparison.find((m) => m.model === dashboardData.bestModel);
-
+  const { classBalance, missingValues, negativeValues, experienceOverAge, meta } = dashboardData;
+  const [rejected, approved] = classBalance;
   return (
-    <main>
-      <Hero
-        classBalance={classBalance}
-        bestModel={bestModel}
-        repository={meta.repository}
-      />
-
-      <Section
-        eyebrow="Dataset"
-        title="Overview"
-        description="5,000 loan applications with financial, demographic, and professional features, cleaned of noisy negative values and duplicates."
-      >
-        <OverviewMetrics metrics={overviewMetrics} />
-        <div className="mt-6">
-          <DataPreviewTable rows={dataPreview} />
-        </div>
-      </Section>
-
-      <Section
-        eyebrow="EDA"
-        title="Numerical features by outcome"
-        description="Distribution (5th–95th percentile, with median) of each numerical feature, split by approved vs. rejected applications."
-      >
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-          {numericByClass.map((nbc) => (
-            <BoxplotByClassChart key={nbc.feature} {...nbc} />
-          ))}
-        </div>
-      </Section>
-
-      <Section
-        eyebrow="EDA"
-        title="Approval rate by category"
-        description="Share of applications approved, broken down by gender, education, city, and employment type."
-      >
-        <div className="grid md:grid-cols-2 gap-6">
-          {Object.entries(approvalRateByCategory).map(([category, items]) => (
-            <ApprovalRateBarChart key={category} items={items} title={category} />
-          ))}
-        </div>
-      </Section>
-
-      <Section
-        eyebrow="EDA"
-        title="Feature correlation"
-        description="Pairwise correlation between numerical features and the loan approval outcome."
-      >
-        <CorrelationHeatmap
-          matrix={correlationMatrix}
-          emptyLabel="Correlation heatmap will appear once dashboard-data.json is generated."
-        />
-      </Section>
-
-      <Section
-        id="model"
-        eyebrow="Model"
-        title="Model comparison"
-        description="Logistic Regression, Random Forest, and XGBoost compared on Accuracy, Precision, Recall, F1-score, and ROC-AUC on a held-out, stratified 20% test split."
-      >
-        <ModelComparisonChart rows={modelComparison} />
-      </Section>
-
-      <Section
-        eyebrow="Model"
-        title="ROC curves"
-        description="True positive rate vs. false positive rate across decision thresholds, for each model."
-      >
-        <RocCurveChart curves={rocCurves} />
-      </Section>
-
-      <Section
-        eyebrow="Model"
-        title="Confusion matrix"
-        description="Predicted vs. actual outcomes for the best model, selected by F1-score."
-      >
-        <ConfusionMatrixChart data={confusionMatrix} />
-      </Section>
-
-      <Section
-        eyebrow="Model"
-        title="Feature importance"
-        description="Permutation importance for the best model — the drop in accuracy when each feature's values are shuffled."
-      >
-        <FeatureImportanceChart items={featureImportances} />
-      </Section>
-
-      <footer className="max-w-6xl mx-auto px-6 py-14 border-t border-[var(--panel-border)] text-sm text-[var(--muted)]">
-        <p className="mb-2">
-          Credit score, income, and employment type are the strongest
-          predictors of approval — consistent with real-world credit risk
-          principles. Because of class imbalance, F1-score and ROC-AUC
-          matter more than raw accuracy here.
-        </p>
-        <p>
-          Built with {meta.techStack.join(", ")}. Source data:{" "}
-          <a href={meta.repository} className="underline hover:text-[var(--ink)]">
-            {meta.repository}
-          </a>
-        </p>
+    <div id="overview">
+      <Hero />
+      <main className="wrap">
+        <OverviewMetrics models={models} />
+        <section id="model">
+          <ModelComparisonChart />
+          <div className="pair diagnostics">
+            <RocCurveChart />
+            <FeatureImportanceChart />
+          </div>
+        </section>
+        <section id="data">
+          <ApprovalRateBarChart />
+          <BoxplotByClassChart />
+          <CorrelationHeatmap />
+          <DataPreviewTable />
+        </section>
+        <section id="method">
+          <h2>Method and limits</h2>
+          <dl>
+            <dt>Dataset</dt>
+            <dd>The Loan Risk Prediction Dataset contains {number(total)} synthetic applications.
+              Of these, {number(approved.count)} were approved ({percent(approved.pct)}) and {number(rejected.count)} rejected.
+              The target is the approval decision. The data contains no repayment history.</dd>
+            <dt>Preparation</dt>
+            <dd>I treated {negativeValues} negative income or loan amounts as missing.
+              That left {missingValues} missing values. The pipeline filled gaps with training medians
+              for numbers and the most frequent training value for each categorical feature, then scaled numbers and
+              one-hot encoded categories.</dd>
+            <dt>Evaluation</dt>
+            <dd>I used the same stratified split for all three models (seed 42), with {number(total - testSize)} training
+              and {number(testSize)} test cases. I used the test scores to rank the models.
+              A separate evaluation would be needed to confirm the small F1 difference.</dd>
+            <dt>Limitations</dt>
+            <dd>In {number(experienceOverAge)} records, years of experience exceed the applicant’s age.
+              These rows remain in the analysis. Results describe this simulation and cannot establish
+              how a lender would decide or whether a loan would be repaid.</dd>
+          </dl>
+        </section>
+      </main>
+      <footer className="wrap">
+        <a href={meta.repository}>Project source ↗</a>
+        <a download href="/dashboard-data.json">Download chart data (JSON)</a>
+        <a href="#overview">Back to top ↑</a>
       </footer>
-    </main>
+    </div>
   );
 }

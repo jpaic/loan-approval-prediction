@@ -1,64 +1,29 @@
-import type { DataPreviewRow } from "@/lib/types";
+import { dashboardData } from "@/lib/data";
+import { label, number } from "@/lib/format";
 
-export function EmptyState({ label }: { label: string }) {
+export function DataPreviewTable() {
+  const rows = dashboardData.dataPreview;
+  const columns = Object.keys(rows[0]) as (keyof typeof rows[number])[];
   return (
-    <div className="panel px-5 py-10 text-center text-sm text-[var(--muted)]">
-      {label}
-    </div>
-  );
-}
-
-export function DataPreviewTable({ rows }: { rows: DataPreviewRow[] }) {
-  if (rows.length === 0) {
-    return (
-      <EmptyState label="Sample rows will appear once dashboard-data.json is generated." />
-    );
-  }
-  const columns = Object.keys(rows[0]) as (keyof DataPreviewRow)[];
-  return (
-    <div className="panel overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-[var(--panel-border)]">
-            {columns.map((c) => (
-              <th
-                key={c}
-                className="text-left px-4 py-3 text-[var(--muted)] font-medium whitespace-nowrap"
-              >
-                {c}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr
-              key={i}
-              className="border-b border-[var(--panel-border)] last:border-0"
-            >
-              {columns.map((c) => {
+    <details>
+      <summary>Sample applications</summary>
+      <p>First {rows.length} rows after cleaning. A dash indicates a missing value.</p>
+      <div className="scroll" tabIndex={0} role="region" aria-label="Sample applications">
+        <table className="sample-table">
+          <thead><tr>{columns.map(c => <th scope="col" key={c}>{label(c)}</th>)}</tr></thead>
+          <tbody>{rows.map((row, i) => (
+            <tr key={i}>
+              {columns.map(c => {
                 const value = row[c];
-                let display: string;
-                if (value === null || value === undefined) {
-                  display = "—";
-                } else if (c === "LoanApproved") {
-                  display = value === 1 ? "Approved" : "Rejected";
-                } else {
-                  display = String(value);
-                }
-                return (
-                  <td
-                    key={c}
-                    className="px-4 py-2.5 font-mono-num whitespace-nowrap"
-                  >
-                    {display}
-                  </td>
-                );
+                return <td key={c}>
+                  {value == null ? "—" : c === "LoanApproved" ? (value === 1 ? "Approved" : "Rejected")
+                    : typeof value === "number" ? number(value) : value}
+                </td>;
               })}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          ))}</tbody>
+        </table>
+      </div>
+    </details>
   );
 }

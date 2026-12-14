@@ -1,205 +1,117 @@
-import type {
-  ApprovalRateItem,
-  BoxplotGroup,
-  CorrelationMatrix,
-  NumericByClass,
-} from "@/lib/types";
-import { EmptyState } from "./DataTables";
+import { dashboardData, total } from "@/lib/data";
+import { label, number, percent } from "@/lib/format";
+import type { ApprovalGroup } from "@/lib/types";
 
-const W = 300;
-const H = 220;
-const PAD = { top: 12, right: 12, bottom: 26, left: 12 };
+function combined(rows: ApprovalGroup[]) {
+  return rows.reduce((sum, row) => sum + row.approved, 0) / rows.reduce((sum, row) => sum + row.count, 0);
+}
 
-export function BoxplotByClassChart({ feature, groups }: NumericByClass) {
-  if (groups.length === 0) {
-    return (
-      <EmptyState label={`${feature} distribution will appear once dashboard-data.json is generated.`} />
-    );
-  }
-
-  const allValues = groups.flatMap((g) => [g.min, g.max]);
-  const yMin = Math.min(...allValues);
-  const yMax = Math.max(...allValues);
-  const innerW = W - PAD.left - PAD.right;
-  const innerH = H - PAD.top - PAD.bottom;
-  const groupW = innerW / groups.length;
-  const sy = (y: number) =>
-    PAD.top + innerH - ((y - yMin) / (yMax - yMin || 1)) * innerH;
-
-  const colorFor = (label: string) =>
-    label === "Approved" ? "var(--approve)" : "var(--reject)";
-  const softFor = (label: string) =>
-    label === "Approved" ? "var(--approve-soft)" : "var(--reject-soft)";
-
+export function ApprovalRateBarChart() {
+  const { scoreBands, approvalRateByCategory } = dashboardData;
+  const below = scoreBands.filter(b => parseInt(b.category) < 600);
+  const above = scoreBands.slice(below.length);
+  const missing = total - scoreBands.reduce((sum, row) => sum + row.count, 0);
   return (
-    <div className="panel px-4 py-4">
-      <div className="text-sm text-[var(--ink)] mb-2 font-medium">{feature}</div>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto">
-        {groups.map((g: BoxplotGroup, i) => {
-          const cx = PAD.left + groupW * i + groupW / 2;
-          const boxW = Math.min(groupW * 0.45, 40);
-          return (
-            <g key={g.label}>
-              <line
-                x1={cx}
-                x2={cx}
-                y1={sy(g.min)}
-                y2={sy(g.max)}
-                stroke="var(--muted)"
-              />
-              <rect
-                x={cx - boxW / 2}
-                y={sy(g.q3)}
-                width={boxW}
-                height={Math.max(sy(g.q1) - sy(g.q3), 1)}
-                fill={softFor(g.label)}
-                stroke={colorFor(g.label)}
-              />
-              <line
-                x1={cx - boxW / 2}
-                x2={cx + boxW / 2}
-                y1={sy(g.median)}
-                y2={sy(g.median)}
-                stroke={colorFor(g.label)}
-                strokeWidth={2}
-              />
-              <text
-                x={cx}
-                y={H - 8}
-                fontSize="10"
-                textAnchor="middle"
-                fill="var(--muted)"
-              >
-                {g.label}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
+    <>
+      <h2>Approval patterns</h2>
+      <p>Among applications with recorded credit scores, {percent(combined(below))} below 600
+        were approved, compared with {percent(combined(above))} at 600 or above.
+        This sharp break is a feature of the synthetic dataset.</p>
+      <div className="pair rates">
+        <figure>
+          <h3>Approval rate by credit score</h3>
+          <RateRows groups={scoreBands} />
+          <figcaption>{number(missing)} applications had no recorded credit score.</figcaption>
+        </figure>
+        <figure>
+          {(["EmploymentType", "Gender", "Education", "City"] as const).map(key => (
+            <div className="category" key={key}>
+              <h3>{label(key)}</h3>
+              <RateRows groups={approvalRateByCategory[key]} />
+            </div>
+          ))}
+          <figcaption>Each rate uses applications with a recorded value for that field.</figcaption>
+        </figure>
+      </div>
+    </>
+  );
+}
+
+function RateRows({ groups }: { groups: ApprovalGroup[] }) {
+  return (
+    <div className="rate-list">
+      <div className="bar-row labels"><span>Group</span><span>Approval rate</span><span>Approved / total</span></div>
+      {groups.map(({ category, approved, count }) => (
+        <div key={category} className="bar-row">
+          <span>{category}</span>
+          <div className="track"><div style={{ width: percent(approved / count) }} /></div>
+          <b>{percent(approved / count)}</b>
+          <span>{number(approved)} / {number(count)}</span>
+        </div>
+      ))}
     </div>
   );
 }
 
-export function CorrelationHeatmap({
-  matrix,
-  emptyLabel,
-}: {
-  matrix: CorrelationMatrix;
-  emptyLabel: string;
-}) {
-  if (matrix.columns.length === 0) return <EmptyState label={emptyLabel} />;
-
-  const n = matrix.columns.length;
-  const size = 320;
-  const cell = size / n;
-
-  const colorFor = (v: number) => {
-    const t = (v + 1) / 2;
-    const r = Math.round(248 - t * (248 - 52));
-    const g = Math.round(113 + t * (211 - 113));
-    const b = Math.round(113 + t * (153 - 113));
-    return `rgb(${r},${g},${b})`;
-  };
-
+export function BoxplotByClassChart() {
   return (
-    <div className="panel px-4 py-4 overflow-x-auto">
-      <svg
-        viewBox={`0 0 ${size + 130} ${size + 40}`}
-        className="w-full h-auto"
-        style={{ maxWidth: 480 }}
-      >
-        {matrix.values.map((row, i) =>
-          row.map((v, j) => (
-            <rect
-              key={`${i}-${j}`}
-              x={110 + j * cell}
-              y={i * cell}
-              width={cell}
-              height={cell}
-              fill={colorFor(v)}
-            />
-          ))
-        )}
-        {matrix.columns.map((c, i) => (
-          <text
-            key={`row-${c}`}
-            x={106}
-            y={i * cell + cell / 2 + 4}
-            fontSize="10"
-            textAnchor="end"
-            fill="var(--muted)"
-          >
-            {c}
-          </text>
-        ))}
-        {matrix.columns.map((c, j) => (
-          <text
-            key={`col-${c}`}
-            x={110 + j * cell + cell / 2}
-            y={size + 16}
-            fontSize="10"
-            textAnchor="middle"
-            fill="var(--muted)"
-          >
-            {c}
-          </text>
-        ))}
-      </svg>
-    </div>
+    <details>
+      <summary>Distributions by decision</summary>
+      <p>Lines cover the 5th to 95th percentiles. Boxes show the middle half of observations.
+        The vertical mark and the number on the right show the median. Each variable has its own scale and excludes missing values.</p>
+      <div className="boxes">
+        {dashboardData.numericByClass.map(({ feature, groups }) => {
+          const min = Math.min(...groups.map(g => g.min));
+          const max = Math.max(...groups.map(g => g.max));
+          const scale = (v: number) => percent((v - min) / (max - min));
+          return (
+            <figure key={feature}>
+              <h3>{label(feature)}</h3>
+              {groups.map(({ label, min, max, q1, q3, median }) => (
+                <div className="box-row" key={label}>
+                  <span>{label}</span>
+                  <div className="plot" role="img"
+                    aria-label={`5th percentile ${min}, first quartile ${q1}, median ${median}, third quartile ${q3}, 95th percentile ${max}`}
+                    title={`P5 ${min} · Q1 ${q1} · Median ${median} · Q3 ${q3} · P95 ${max}`}>
+                    <i style={{ left: scale(min), right: "calc(100% - " + scale(max) + ")" }}/>
+                    <b style={{ left: scale(q1), right: "calc(100% - " + scale(q3) + ")" }}/>
+                    <em style={{ left: scale(median) }}/>
+                  </div>
+                  <strong>{number(median)}</strong>
+                </div>
+              ))}
+              <div className="box-scale"><span>{number(min)}</span><span>{number(max)}</span></div>
+            </figure>
+          );
+        })}
+      </div>
+    </details>
   );
 }
 
-export function ApprovalRateBarChart({
-  items,
-  title,
-}: {
-  items: ApprovalRateItem[];
-  title: string;
-}) {
-  if (items.length === 0) {
-    return (
-      <EmptyState label={`Approval rate by ${title} will appear once dashboard-data.json is generated.`} />
-    );
-  }
-
-  const rowH = 28;
-  const chartW = 460;
-  const chartH = items.length * rowH + 12;
-  const max = Math.max(...items.map((i) => i.rate), 0.01);
-
+export function CorrelationHeatmap() {
+  const { columns, values } = dashboardData.correlationMatrix;
   return (
-    <div className="panel px-4 py-4">
-      <div className="text-sm text-[var(--ink)] mb-2 font-medium">{title}</div>
-      <svg viewBox={`0 0 ${chartW} ${chartH}`} className="w-full h-auto">
-        {items.map((it, i) => {
-          const barW = (it.rate / max) * (chartW - 170);
-          return (
-            <g key={it.category} transform={`translate(0, ${i * rowH + 6})`}>
-              <text x={0} y={14} fontSize="11" fill="var(--ink)">
-                {it.category}
-              </text>
-              <rect
-                x={130}
-                y={2}
-                width={Math.max(barW, 1)}
-                height={16}
-                fill="var(--accent)"
-                opacity={0.85}
-                rx={3}
-              />
-              <text
-                x={130 + barW + 6}
-                y={14}
-                fontSize="10"
-                fill="var(--muted)"
-                className="font-mono-num"
-              >
-                {(it.rate * 100).toFixed(1)}%
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-    </div>
+    <details>
+      <summary>Feature correlations</summary>
+      <p>Pearson correlations use rows with both values present. Approval is coded as 1 and rejection as 0.
+        Values range from −1 to +1, with zero indicating no linear association.</p>
+      <div className="scroll" role="region" aria-label="Correlation matrix" tabIndex={0}>
+        <table className="correlations">
+          <thead><tr><th scope="col">Variable</th>{columns.map(c => <th key={c} scope="col">{label(c)}</th>)}</tr></thead>
+          <tbody>{values.map((row, i) => (
+            <tr key={columns[i]}>
+              <th scope="row">{label(columns[i])}</th>
+              {row.map((r, j) => (
+                <td key={columns[j]} style={{ background: i === j ? "var(--line)" :
+                  `rgba(${r >= 0 ? "0,122,110" : "218,83,20"},${Math.abs(r) * 0.6})` }}>
+                  {r.toFixed(2)}
+                </td>
+              ))}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </details>
   );
 }
