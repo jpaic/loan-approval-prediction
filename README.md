@@ -58,12 +58,3 @@ The dataset intentionally contains missing values, slight class imbalance, and n
 The training set contains 4,000 applications. On the 1,000 held-out cases, XGBoost and Random Forest agreed on 999 decisions. Each found 204 of 230 approvals. XGBoost made 10 false approvals and Random Forest made 11.
 
 XGBoost had the highest F1 (0.9189), while Random Forest had the highest ROC-AUC (0.9366). The same split was used to compare and rank the models, so an independent evaluation would be needed to confirm the difference. These results describe synthetic approval decisions. The dataset contains no repayment outcomes.
-
-## Presenting the dashboard
-
-From `app/frontend`, run `npm ci` for the first setup, then `npm run dev`. Open the local URL printed by Next.js. The frontend uses the checked-in dashboard JSON. To regenerate it from the trusted project model files, run `python scripts/export_dashboard_data.py` from the project root with the Python dependencies installed.
-
-1. **Start with the one disagreement.** Switch from XGBoost to Random Forest. Both missed 26 approvals. The extra error was a false approval.
-2. **Explain why accuracy can mislead.** Predicting rejection for every application would be 77% accurate on this test split and would miss every approval. Show the model comparison, then open the confusion matrix if someone asks about precision or recall.
-3. **Show one pattern in the data.** Of applications with a known credit score, 69 of 2,591 below 600 were approved, compared with 1,078 of 2,215 at or above 600. The other 194 applications had no recorded score.
-4. **Close with the limitation.** A one-case advantage on a synthetic test set provides little evidence that one classifier will consistently outperform the other. For a follow-up experiment, compare models by cross-validation on the training set and evaluate the chosen model once on fresh data.
